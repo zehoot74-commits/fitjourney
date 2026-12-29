@@ -173,7 +173,7 @@ function chart(){
  ${w.map(a=>`<circle cx="${X(a.date)}" cy="${Y(a.kg)}" r="2.8" fill="#f1f5f7"/>`).join('')}
  <polyline fill="none" stroke="#a7e3a5" stroke-width="3" stroke-linecap="round" points="${avg.map(a=>X(a[0])+','+Y(a[1])).join(' ')}"/>
  ${tx(8,156,fmt(w[0].date))}${x1>x0?tx(308,156,fmt(w[w.length-1].date),'end'):''}</svg>
- <div class="mute">ק״ג · נקודות: מדידות · קו ירוק: ממוצע 7 ימים · קו כתום: היעד הבא · מקור: הזנה ידנית</div>`;
+ <div class="mute">ק״ג · נקודות: מדידות · קו ירוק: ממוצע 7 ימים · קו כתום: היעד הבא · מקור: הזנה ידנית ואפליקציית בריאות</div>`;
 }
 function goalCard(){
  const g=nextGoal(),last=all('weights').pop(),t=trend(),p=settings().profile;
@@ -236,6 +236,45 @@ function medSetup(){
   if(!f('drug')||!f('dose'))return toast('חסר שם תרופה או מינון'),false;
   settings().med={drug:f('drug'),dose:f('dose'),day:DAYS.indexOf(f('day')),time:f('time')||'07:00'};save('settings')});
 }
+/* import of the text an iPhone Shortcut copies from Apple Health */
+const HK={steps:['צעדים',1,100000],energy:['אנרגיה פעילה (קק״ל)',1,20000],rhr:['דופק במנוחה',20,220],sleep:['שעות שינה',0.5,24],weight:['משקל (ק״ג)',30,300]};
+function parseHealth(text){
+ const t=String(text).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
+ if(!/fitjourney/i.test(t))return null;
+ const get=k=>t.match(new RegExp('^\\s*'+k+'\\s*:[ \\t]*(.*)$','im'))?.[1].trim()||'';
+ const date=get('date');if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+ const out={date,v:{},bad:[]};
+ Object.entries(HK).forEach(([k,[label,lo,hi]])=>{
+  const m=get(k).replace(/[,\u00a0\u202f](?=\d{3}(\D|$))/g,'').match(/\d+([.,]\d+)?/);if(!m)return;
+  let n=parseFloat(m[0].replace(',','.'));if(!n)return;
+  if(n<lo||n>hi)return out.bad.push(label);
+  out.v[k]=k==='steps'||k==='energy'||k==='rhr'?Math.round(n):+n.toFixed(1);
+ });
+ return out;
+}
+function previewHealth(r){
+ const rows=Object.entries(r.v);
+ if(!rows.length)return toast('לא נמצאו נתונים לייבוא');
+ sheet('ייבוא מהשעון',`<div class="mute">תאריך: ${fmt(r.date)}. בדוק מול אפליקציית "בריאות" לפני השמירה.</div>${rows.map(([k,n])=>`<div class="item"><span>${HK[k][0]}</span><b>${n}</b></div>`).join('')}${r.bad.length?`<div class="mute">לא יובאו ערכים חריגים: ${r.bad.join(', ')}</div>`:''}`,()=>{
+  const {weight,...d}=r.v;
+  if(Object.keys(d).length){const old=month(r.date).daily.find(x=>x.date===r.date);put('daily',{...old,id:r.date,date:r.date,...d,src:'health'},old)}
+  if(weight){const id='hk-'+r.date,list=all('weights').filter(x=>x.date===r.date),old=list.find(x=>x.id===id);
+   if(old||!list.some(x=>x.kg===weight)){put('weights',{id,date:r.date,kg:weight,note:'מאפליקציית בריאות'},old);checkGoals()}}
+  toast('הנתונים נשמרו');
+ });
+}
+function pasteSheet(){
+ sheet('ייבוא מהשעון','<div class="mute">הרץ קודם את הקיצור FitJourney, ואז הדבק כאן את מה שהועתק.</div><label>הנתונים שהועתקו<textarea id="f_hk" rows="7" dir="ltr"></textarea></label>',()=>{
+  const r=parseHealth(f('hk'));
+  if(!r)return toast('הטקסט לא בפורמט של הקיצור'),false;
+  previewHealth(r);return false;
+ });
+}
+async function importHealth(){
+ let r=null;
+ try{r=parseHealth(await navigator.clipboard.readText())}catch(e){}
+ r?previewHealth(r):pasteSheet();
+}
 const V={
 home(){
  const d=today(),day=month(d).daily.find(x=>x.date===d)||{},meals=month(d).meals.filter(m=>m.date===d);
@@ -243,7 +282,8 @@ home(){
  const vac=settings().vacation,days=vac?Math.ceil((new Date(vac+'T12:00')-new Date())/864e5):-1;
  return `${draft()?'<button class="p full" data-a="resume">המשך את האימון הפתוח</button>':''}
  ${statusCard()}${goalCard()}${injectionCard()}${weekCard()}
- <div class="grid">${tile('צעדים',day.steps,'')}${tile('שינה',day.sleep,'שעות')}${tile('מים',day.water,'ליטר')}${tile('ארוחות שתועדו',meals.length||null,'')}</div>
+ <button class="p full" data-a="health">ייבוא מהשעון</button>
+ <div class="grid">${tile('צעדים',day.steps,'')}${tile('שינה',day.sleep,'שעות')}${tile('מים',day.water,'ליטר')}${tile('ארוחות שתועדו',meals.length||null,'')}${tile('אנרגיה פעילה',day.energy,'קק״ל')}${tile('דופק במנוחה',day.rhr,'')}</div>
  <button class="full" data-a="daily">עדכון מדדים להיום</button>
  ${days>=0?`<div class="card mute">${fmt(vac)}/${vac.slice(0,4)} · חופשה. נקודת סיכום מצב, בלי דרישת משקל.</div>`:''}`;
 },
@@ -473,6 +513,7 @@ document.addEventListener('click',ev=>{
  else if(a==='moveEv'){const to=f('to');if(!to||to===b.dataset.d)return toast('בחר תאריך אחר');setEvent(b.dataset.d,b.dataset.l,'moved');setEvent(to,b.dataset.l,'planned');close()}
  else if(a==='schedule')return scheduleSheet();
  else if(a==='medSetup')return medSetup();
+ else if(a==='health')return importHealth();
  else if(a==='inject')return inject(b.dataset.d);
  else if(a==='openDay'){const d=b.dataset.d;return sheet('יום '+DAYS[new Date(d+'T12:00').getDay()]+' '+fmt(d),eventsHtml(d))}
  else if(a==='plan')return planSheet(v);
