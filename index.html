@@ -182,6 +182,7 @@ function goalCard(){
  return `<div class="card"><div class="row"><span>נקודת הציון הבאה</span><span class="val">${g.value} ק״ג</span></div><div class="bar"><i style="width:${pct}%"></i></div>
  <div class="mute">${t!=null?`לפי ממוצע 7 ימים (${t.toFixed(1)}), נשארו ${Math.max(0,t-g.value).toFixed(1)} ק״ג`:'השגת יעד מאושרת אחרי 3 מדידות בימים שונים באותו שבוע'}</div></div>`;
 }
+const weeklyStrength=()=>settings().profile.strength??3;
 function statusCard(){
  const p=settings().profile,last=all('weights').pop(),cur=last?.kg??p.startWeight,t=trend();
  const waist=all('measures').filter(m=>m.waist!=null).pop();
@@ -193,7 +194,7 @@ function statusCard(){
  <div class="big">${cur!=null?esc(cur):'—'} <span class="val">ק״ג</span></div>
  ${r('שינוי ממשקל הפתיחה',diff==null||!last?'לא זמין':`<bdi dir="ltr">${diff>0?'+':''}${diff}</bdi> ק״ג`)}
  ${r('ממוצע 7 ימים',t==null?'לא זמין':t.toFixed(1)+' ק״ג')}
- ${r('אימוני כוח השבוע',strength)}
+ ${r('אימוני כוח השבוע (בוצע / מתוכנן)',strength+' / '+weeklyStrength())}
  ${r('היקף בטן',waist?esc(waist.waist)+' ס״מ':'לא זמין')}
  <button class="p full" data-a="weight">עדכון משקל</button></div>`;
 }
@@ -360,18 +361,21 @@ work(){
  return h;
 },
 prog(){
- const from=addDays(today(),-(period-1)),prevFrom=addDays(from,-period);
+ const monthly=period===30;
+ const from=monthly?today().slice(0,8)+'01':addDays(today(),-6);
+ const prevFrom=monthly?addDays(from,-1).slice(0,8)+'01':addDays(from,-7);
  const inP=k=>all(k).filter(x=>x.date>=from&&x.date<=today());
  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
  const w=avg(inP('weights').map(x=>x.kg)),pw=avg(all('weights').filter(x=>x.date>=prevFrom&&x.date<from).map(x=>x.kg));
  const wo=inP('workouts'),strength=wo.filter(x=>x.ex),daily=inP('daily'),meals=inP('meals');
  const dm=k=>{const v=daily.map(d=>d[k]).filter(x=>x!=null);return v.length?`${+avg(v).toFixed(1)} <span class="mute">(${v.length} ימים)</span>`:'לא זמין'};
- let planned=0;for(let i=0;i<period;i++)planned+=schedule(addDays(from,i)).filter(e=>e.label.startsWith('כוח')).length;
+ const monthDays=new Date(+today().slice(0,4),+today().slice(5,7),0).getDate();
+ const planned=monthly?Math.round(weeklyStrength()*monthDays/7):weeklyStrength();
  const r=(l,v)=>`<div class="item"><span>${l}</span><b>${v}</b></div>`;
  const ms=all('measures'),F={waist:'בטן',chest:'חזה',hips:'מותניים',arm:'זרוע',thigh:'ירך',fat:'אחוז שומן'};
  return `<h2>משקל</h2>${seg('range',range,[[30,'30 יום'],[90,'90 יום'],[0,'הכל']])}<div class="card">${chart()}</div>
- <h2>דוח</h2>${seg('period',period,[[7,'שבועי'],[30,'חודשי']])}<div class="card"><div class="mute">${fmt(from)} עד ${fmt(today())}</div>
- ${r('משקל ממוצע',w==null?'לא זמין':w.toFixed(1)+' ק״ג')}${r('שינוי מהתקופה הקודמת',w==null||pw==null?'אין מספיק מידע':`<bdi dir="ltr">${w-pw>0?'+':''}${(w-pw).toFixed(1)}</bdi> ק״ג`)}
+ <h2>דוח</h2>${seg('period',period,[[7,'שבועי'],[30,'החודש']])}<div class="card"><div class="mute">${monthly?new Date().toLocaleDateString('he-IL',{month:'long',year:'numeric'})+' · ':''}${fmt(from)} עד ${fmt(today())}</div>
+ ${r('משקל ממוצע',w==null?'לא זמין':w.toFixed(1)+' ק״ג')}${r(monthly?'שינוי מהחודש הקודם':'שינוי מהתקופה הקודמת',w==null||pw==null?'אין מספיק מידע':`<bdi dir="ltr">${w-pw>0?'+':''}${(w-pw).toFixed(1)}</bdi> ק״ג`)}
  ${r('אימוני כוח (בוצע / מתוכנן)',strength.length+' / '+planned)}${r('נפח עבודה',strength.reduce((a,x)=>a+volume(x),0).toLocaleString('he-IL')+' ק״ג')}
  ${r('פעילויות אחרות',wo.length-strength.length)}${r('ארוחות שתועדו',meals.length)}${r('צעדים ביום',dm('steps'))}${r('שעות שינה',dm('sleep'))}${r('דופק במנוחה',dm('rhr'))}${r('אנרגיה פעילה (קק״ל)',dm('energy'))}</div>
  <h2>היקפים</h2><div class="card">${ms.length?Object.entries(F).map(([k,l])=>{const v=ms.filter(m=>m[k]!=null);if(!v.length)return'';const a=v[0],b=v[v.length-1];return r(l,`${b[k]}${k==='fat'?'%':' ס״מ'}${v.length>1?` <span class="mute">(מ-${a[k]} ב-${fmt(a.date)})</span>`:''}`)}).join(''):'<div class="mute">עדיין אין מדידות היקפים.</div>'}</div>
@@ -381,7 +385,7 @@ prog(){
 me(){
  const s=settings(),p=s.profile,meds=all('meds').reverse();
  const field=(k,l,t='number')=>`<label>${l}<input id="p_${k}" type="${t}" inputmode="${t==='number'?'decimal':'text'}" value="${esc(p[k])}" data-c="profile" data-v="${k}"></label>`;
- return `<div class="card">${field('name','שם לפנייה','text')}${field('height','גובה (ס״מ)')}${field('startWeight','משקל פתיחה (ק״ג)')}${field('pastWeight','משקל היסטורי, משוער (ק״ג)')}
+ return `<div class="card">${field('name','שם לפנייה','text')}${field('height','גובה (ס״מ)')}<label>אימוני כוח מתוכננים בשבוע<input id="p_strength" type="number" inputmode="numeric" value="${esc(weeklyStrength())}" data-c="profile" data-v="strength"></label>${field('startWeight','משקל פתיחה (ק״ג)')}${field('pastWeight','משקל היסטורי, משוער (ק״ג)')}
  <label>תאריך נקודת הסיכום (חופשה)<input id="vac" type="date" value="${s.vacation}" data-c="vacation"></label></div>
  <h2>נקודות ציון</h2><div class="card">${[...s.goals].sort((a,b)=>b.value-a.value).map(g=>`<div class="item"><span>${g.value} ק״ג <span class="mute">${g.status==='achieved'?'· הושג '+fmt(g.at):''}</span></span><button class="sm danger" data-a="delGoal" data-v="${g.id}">הסר</button></div>`).join('')}
  <label>יעד משקל חדש<input id="goalNew" inputmode="decimal"></label><button class="full" data-a="addGoal">הוסף יעד</button></div>
