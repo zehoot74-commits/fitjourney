@@ -327,10 +327,12 @@ food(){
   const meals=month(foodDate).meals.filter(m=>m.date===foodDate).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
   const sum=k=>{const v=meals.map(m=>m[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0))+(v.length<meals.length?' (חלקי)':''):null};
   h+=`<label>תאריך<input type="date" id="foodDate" value="${foodDate}" data-c="foodDate"></label>
-  ${s.weekMenu?`<div class="card"><b>מהתפריט ליום ${DAYS[dow(foodDate)]}</b>${menuMeals(dow(foodDate),foodDate)}</div><h2>מה שתועד</h2>`:''}
+  <h2>מה שתועד</h2>
   <div class="card">${meals.map(m=>`<div class="item"><span><b>${esc(m.type)}</b> <span class="mute">${esc(m.time)}</span><br>${esc(m.text)}${m.note?`<br><span class="mute">${esc(m.note)}</span>`:''}</span><button class="sm" data-a="meal" data-v="${m.id}">עריכה</button></div>`).join('')||'<div class="mute">לא תועדו ארוחות ביום הזה.</div>'}</div>
   <div class="grid">${[['קלוריות','kcal'],['חלבון (ג׳)','protein'],['פחמימות (ג׳)','carbs'],['שומן (ג׳)','fat']].map(([l,k])=>`<div class="card"><div class="mute">${l}</div><div class="val">${sum(k)??'<span class="mute">לא זמין</span>'}</div></div>`).join('')}</div>
   <button class="p full" data-a="meal">+ הוספת ארוחה</button><button class="full" data-a="copyDay">העתק את ארוחות היום הקודם</button>
+  
+  ${s.weekMenu?`<div class="card"><b>מהתפריט ליום ${DAYS[dow(foodDate)]}</b>${menuMeals(dow(foodDate),foodDate)}</div>`:''}
   <h2>ארוחות קבועות</h2><div class="card">${s.favorites.map(f=>`<div class="item"><span>${esc(f.text)}</span><span class="wrap" style="flex-wrap:nowrap"><button class="sm p" data-a="useFav" data-v="${f.id}">תעד</button><button class="sm danger" data-a="delFav" data-v="${f.id}" aria-label="הסר">✕</button></span></div>`).join('')||'<div class="mute">אפשר לשמור ארוחה כקבועה בזמן התיעוד.</div>'}</div>`;
  }else if(foodTab==='menu'){
   h+=weekMenuHtml();
