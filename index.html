@@ -147,7 +147,7 @@ const volume=w=>w.ex?.reduce((a,e)=>a+e.sets.filter(s=>s.done).reduce((b,s)=>b+(
 const best=(name,list=all('workouts'))=>Math.max(0,...list.flatMap(w=>(w.ex||[]).filter(e=>e.name===name).flatMap(e=>e.sets.filter(s=>s.done).map(s=>s.kg||0))));
 
 /* ---------- views ---------- */
-let tab='home',range=90,period=7,workTab='train',foodTab='log',foodDate=today();
+let menuDay=null,tab='home',range=90,period=7,workTab='train',foodTab='log',foodDate=today();
 const TABS=[['home','בית'],['food','תזונה'],['work','אימונים'],['prog','התקדמות'],['me','פרופיל']];
 const seg=(a,cur,list)=>`<div class="wrap" style="margin-top:10px">${list.map(([k,l])=>`<button class="sm ${k===cur?'on':''}" data-a="${a}" data-v="${k}">${l}</button>`).join('')}</div>`;
 const STAT={planned:'מתוכנן',completed:'בוצע',skipped:'לא בוצע',moved:'הועבר'};
@@ -275,6 +275,39 @@ async function importHealth(){
  try{r=parseHealth(await navigator.clipboard.readText())}catch(e){}
  r?previewHealth(r):pasteSheet();
 }
+/* weekly menu, loaded from a private file on the phone; nothing personal lives in this code */
+const macros=m=>[m.kcal!=null&&Math.round(m.kcal)+' קק״ל',m.protein!=null&&'חלבון '+Math.round(m.protein),m.carbs!=null&&'פחמ׳ '+Math.round(m.carbs),m.fat!=null&&'שומן '+Math.round(m.fat)].filter(Boolean).join(' · ');
+const dow=d=>new Date(d+'T12:00').getDay();
+function menuMeals(day,logDate){
+ const logged=month(logDate).meals.filter(m=>m.date===logDate);
+ return settings().weekMenu.days[day].meals.map((m,i)=>{const done=logged.some(x=>x.type===m.type&&x.text===m.text);
+  return `<div class="item"><span><b>${esc(m.type)}</b> · ${esc(m.text)}<br><span class="mute">${esc(macros(m))}</span>${m.items.length?`<br><span class="mute">${m.items.map(x=>esc(x)).join(', ')}</span>`:''}</span><button class="sm ${done?'on':'p'}" data-a="eat" data-d="${day}" data-v="${i}" ${done?'disabled':''}>${done?'✓':'אכלתי'}</button></div>`}).join('');
+}
+function weekMenuHtml(){
+ const w=settings().weekMenu;
+ const load='<label>טעינת קובץ תפריט<input type="file" id="menuFile" accept=".json,application/json" data-c="menuFile"></label>';
+ if(!w)return `<div class="card"><b>תפריט שבועי</b><div class="mute">טען קובץ תפריט כדי לראות כאן מה מתוכנן בכל יום.</div>${load}</div>`;
+ const d=menuDay??dow(today()),day=w.days[d];
+ const total=k=>day.meals.reduce((a,m)=>a+(m[k]||0),0);
+ return `${seg('menuDay',String(d),DAYS.map((n,i)=>[String(i),n]))}
+ <div class="card"><div class="row"><b>יום ${DAYS[d]}${day.title?' · '+esc(day.title):''}</b></div>${day.note?`<div class="mute">${esc(day.note)}</div>`:''}
+ <div class="mute">סה״כ משוער: ${esc(macros({kcal:total('kcal'),protein:total('protein'),carbs:total('carbs'),fat:total('fat')}))}</div>
+ ${menuMeals(d,d===dow(today())?today():foodDate)}</div>
+ <div class="card">${w.notes.map(n=>`<div class="mute">${esc(n)}</div>`).join('')}${load}</div>`;
+}
+async function importMenu(file){
+ try{
+  const j=JSON.parse(await file.text());
+  if(j.app!=='fitjourney-menu'||j.days?.length!==7)throw 0;
+  const str=v=>String(v??'').slice(0,300);
+  const menu={notes:(j.notes||[]).map(str),days:j.days.map(d=>({title:str(d.title),note:str(d.note),meals:d.meals.map(m=>({type:str(m.type),text:str(m.text),kcal:num(m.kcal),protein:num(m.protein),carbs:num(m.carbs),fat:num(m.fat),items:(m.items||[]).map(str)}))}))};
+  const shop=(j.shop||[]).map(str);
+  confirmBox('ייבוא תפריט','התפריט השבועי יוחלף, ורשימת הקניות של התפריט תתעדכן. שאר הנתונים לא משתנים.',()=>{
+   const s=settings();s.weekMenu=menu;
+   s.shop=[...s.shop.filter(x=>!x.fromMenu),...shop.map(name=>({id:uid(),name,state:s.shop.find(x=>x.name===name)?.state||'need',fromMenu:true}))];
+   save('settings');toast('התפריט נטען')});
+ }catch(e){toast('זה לא קובץ תפריט תקין')}
+}
 const V={
 home(){
  const d=today(),day=month(d).daily.find(x=>x.date===d)||{},meals=month(d).meals.filter(m=>m.date===d);
@@ -294,12 +327,14 @@ food(){
   const meals=month(foodDate).meals.filter(m=>m.date===foodDate).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
   const sum=k=>{const v=meals.map(m=>m[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0))+(v.length<meals.length?' (חלקי)':''):null};
   h+=`<label>תאריך<input type="date" id="foodDate" value="${foodDate}" data-c="foodDate"></label>
+  ${s.weekMenu?`<div class="card"><b>מהתפריט ליום ${DAYS[dow(foodDate)]}</b>${menuMeals(dow(foodDate),foodDate)}</div><h2>מה שתועד</h2>`:''}
   <div class="card">${meals.map(m=>`<div class="item"><span><b>${esc(m.type)}</b> <span class="mute">${esc(m.time)}</span><br>${esc(m.text)}${m.note?`<br><span class="mute">${esc(m.note)}</span>`:''}</span><button class="sm" data-a="meal" data-v="${m.id}">עריכה</button></div>`).join('')||'<div class="mute">לא תועדו ארוחות ביום הזה.</div>'}</div>
   <div class="grid">${[['קלוריות','kcal'],['חלבון (ג׳)','protein'],['פחמימות (ג׳)','carbs'],['שומן (ג׳)','fat']].map(([l,k])=>`<div class="card"><div class="mute">${l}</div><div class="val">${sum(k)??'<span class="mute">לא זמין</span>'}</div></div>`).join('')}</div>
   <button class="p full" data-a="meal">+ הוספת ארוחה</button><button class="full" data-a="copyDay">העתק את ארוחות היום הקודם</button>
   <h2>ארוחות קבועות</h2><div class="card">${s.favorites.map(f=>`<div class="item"><span>${esc(f.text)}</span><span class="wrap" style="flex-wrap:nowrap"><button class="sm p" data-a="useFav" data-v="${f.id}">תעד</button><button class="sm danger" data-a="delFav" data-v="${f.id}" aria-label="הסר">✕</button></span></div>`).join('')||'<div class="mute">אפשר לשמור ארוחה כקבועה בזמן התיעוד.</div>'}</div>`;
  }else if(foodTab==='menu'){
-  h+=`<div class="card"><div class="mute">תפריט לפי סוג יום. נשמר כשיוצאים מהשדה. הכנת אוכל: פעמיים בשבוע.</div>${Object.keys(s.menus).map((k,i)=>`<label>${esc(k)}<textarea id="menu${i}" rows="4" data-c="menu" data-v="${esc(k)}" placeholder="בוקר:&#10;צהריים:&#10;ביניים:&#10;ערב:">${esc(s.menus[k])}</textarea></label>`).join('')}</div>`;
+  h+=weekMenuHtml();
+  h+=`<h2>הערות לפי סוג יום</h2><div class="card"><div class="mute">תפריט לפי סוג יום. נשמר כשיוצאים מהשדה. הכנת אוכל: פעמיים בשבוע.</div>${Object.keys(s.menus).map((k,i)=>`<label>${esc(k)}<textarea id="menu${i}" rows="4" data-c="menu" data-v="${esc(k)}" placeholder="בוקר:&#10;צהריים:&#10;ביניים:&#10;ערב:">${esc(s.menus[k])}</textarea></label>`).join('')}</div>`;
  }else{
   const L={need:'לקנות',home:'יש בבית',bought:'נקנה',ready:'הוכן'};
   h+=`<div class="card">${s.shop.map(i=>`<div class="item"><span>${esc(i.name)}</span><span class="wrap" style="flex-wrap:nowrap"><button class="sm ${i.state!=='need'?'on':''}" data-a="shopState" data-v="${i.id}">${L[i.state]}</button><button class="sm danger" data-a="shopDel" data-v="${i.id}" aria-label="הסר">✕</button></span></div>`).join('')||'<div class="mute">הרשימה ריקה.</div>'}</div>
@@ -406,7 +441,7 @@ const forms={
  measure:id=>{const F=[['waist','היקף בטן'],['chest','חזה'],['hips','מותניים'],['arm','זרוע'],['thigh','ירך'],['fat','אחוז שומן (אם נמדד)']];
   entry('measures',id,'היקפים (ס״מ)',o=>F.map(([k,l])=>dec(k,l,o[k])).join('')+inp('note','הערה',o.note),()=>{
    const v=Object.fromEntries(F.map(([k])=>[k,num(f(k))]));if(Object.values(v).every(x=>x==null))return toast('הזן לפחות מדידה אחת'),null;return{...v,note:f('note')}})},
- meal:id=>entry('meals',id,'ארוחה',o=>sel('type','סוג',['בוקר','צהריים','ביניים','ערב','מתוק'],o.type)+inp('time','שעה',o.time||nowT(),'time')+`<label>מה אכלת (רכיבים וכמויות)<textarea id="f_text" rows="3">${esc(o.text)}</textarea></label><div class="mute">ערכים תזונתיים, רק אם ידועים:</div>`+dec('kcal','קלוריות',o.kcal)+dec('protein','חלבון (ג׳)',o.protein)+dec('carbs','פחמימות (ג׳)',o.carbs)+dec('fat','שומן (ג׳)',o.fat)+inp('note','שובע / הערה',o.note)+sel('fav','לשמור כארוחה קבועה?',['לא','כן']),()=>{
+ meal:id=>entry('meals',id,'ארוחה',o=>sel('type','סוג',['בוקר','ביניים','צהריים','אחה״צ','לפני לימודים','לפני כדורגל','ערב','מתוק'],o.type)+inp('time','שעה',o.time||nowT(),'time')+`<label>מה אכלת (רכיבים וכמויות)<textarea id="f_text" rows="3">${esc(o.text)}</textarea></label><div class="mute">ערכים תזונתיים, רק אם ידועים:</div>`+dec('kcal','קלוריות',o.kcal)+dec('protein','חלבון (ג׳)',o.protein)+dec('carbs','פחמימות (ג׳)',o.carbs)+dec('fat','שומן (ג׳)',o.fat)+inp('note','שובע / הערה',o.note)+sel('fav','לשמור כארוחה קבועה?',['לא','כן']),()=>{
   const text=f('text');if(!text)return toast('כתוב מה אכלת'),null;
   const v={type:f('type'),time:f('time'),text,note:f('note')};['kcal','protein','carbs','fat'].forEach(k=>v[k]=num(f(k)));
   if(f('fav')==='כן'){settings().favorites.push({id:uid(),text,type:v.type,kcal:v.kcal,protein:v.protein,carbs:v.carbs,fat:v.fat});save('settings')}
@@ -513,6 +548,8 @@ document.addEventListener('click',ev=>{
  else if(a==='moveEv'){const to=f('to');if(!to||to===b.dataset.d)return toast('בחר תאריך אחר');setEvent(b.dataset.d,b.dataset.l,'moved');setEvent(to,b.dataset.l,'planned');close()}
  else if(a==='schedule')return scheduleSheet();
  else if(a==='medSetup')return medSetup();
+ else if(a==='menuDay')menuDay=+v;
+ else if(a==='eat'){const m=s.weekMenu.days[+b.dataset.d].meals[+v],date=tab==='food'&&foodTab==='log'?foodDate:+b.dataset.d===dow(today())?today():foodDate;const{items,...meal}=m;put('meals',{...meal,id:uid(),date,time:date===today()?nowT():'',note:''});toast('תועד ביום '+fmt(date))}
  else if(a==='health')return importHealth();
  else if(a==='inject')return inject(b.dataset.d);
  else if(a==='openDay'){const d=b.dataset.d;return sheet('יום '+DAYS[new Date(d+'T12:00').getDay()]+' '+fmt(d),eventsHtml(d))}
@@ -542,6 +579,7 @@ document.addEventListener('change',ev=>{
  const s=settings(),v=e.dataset.v;
  if(c==='set'){const w=draft();w.ex[+e.dataset.i].sets[+e.dataset.j][v]=num(e.value);saveDraft()}
  else if(c==='foodDate'){if(e.value){foodDate=e.value;render()}}
+ else if(c==='menuFile'&&e.files[0]){importMenu(e.files[0]);e.value=''}
  else if(c==='menu'){s.menus[v]=e.value;save('settings')}
  else if(c==='profile'){s.profile[v]=v==='name'?e.value.trim():num(e.value);save('settings')}
  else if(c==='vacation'){if(e.value){s.vacation=e.value;save('settings')}}
