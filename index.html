@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FitJourney</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#101820">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=Rubik:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* layout: single phone column, fixed bottom tabs, sheets for data entry. Dark only, per product spec */
+:root{--bg:#101820;--card:#1e2c38;--card2:#27394a;--ink:#f1f5f7;--mute:#a9bac6;--mint:#a7e3a5;--warn:#f0c172;--bad:#ff9c90;
+--body:'Heebo',system-ui,Arial,sans-serif;--disp:'Rubik','Heebo',system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--body)}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(92px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+main,header{max-width:520px;margin:0 auto;padding:0 16px}
+header{display:flex;justify-content:space-between;align-items:center;padding-top:14px;padding-bottom:6px;gap:8px}
+h1{font:700 1.5rem/1.3 var(--disp)}h2{font:600 1.05rem var(--disp);margin:20px 0 8px}
+.mute{color:var(--mute);font-size:.86rem}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-top:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.grid .card{margin:0}
+.big{font:700 2.4rem/1.1 var(--disp);font-variant-numeric:tabular-nums}
+.val{font:600 1.35rem var(--disp);font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--card2);border:0;border-radius:10px;padding:9px 14px;min-height:42px;cursor:pointer}
+button.p{background:var(--mint);color:#0d1d12;font-weight:700}
+button.full{width:100%;margin-top:10px}
+button.sm{min-height:34px;padding:4px 10px;font-size:.86rem}
+button.on{background:var(--mint);color:#0d1d12;font-weight:700}
+button:disabled{opacity:.45}
+button.danger{color:var(--bad)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid #3b5064;border-radius:10px;padding:9px 10px;min-height:44px}
+label{display:block;font-size:.86rem;color:var(--mute);margin-top:10px}
+label input,label select,label textarea{margin-top:4px;color:var(--ink);font-size:1rem}
+nav{position:fixed;inset:auto 0 0 0;background:#172230;border-top:1px solid #2b3d4e;display:flex;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:104px;background:none;color:var(--mute);font-size:.82rem;padding:6px 0}
+nav button.on{background:var(--card2);color:var(--mint)}
+.fab{position:fixed;left:16px;bottom:calc(78px + env(safe-area-inset-bottom));border-radius:99px;box-shadow:0 6px 20px #0009;z-index:2}
+#sheet{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#sheet[hidden],.fab[hidden]{display:none}
+#sheet>div{background:var(--card);width:100%;max-width:520px;max-height:90%;overflow-y:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #33485a}
+.item:first-child{border-top:0}.item>span:first-child{min-width:0;overflow-wrap:anywhere}
+.set{display:grid;grid-template-columns:22px 1fr 1fr 48px 34px;gap:6px;align-items:center;margin-top:6px}
+.set input{text-align:center;padding:6px}.set button{padding:0}
+.bar{height:8px;background:var(--bg);border-radius:9px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--mint)}
+.note{border-inline-start:4px solid var(--warn)}
+svg{width:100%;height:auto;display:block}
+#toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:16px;right:16px;max-width:488px;margin:auto;background:var(--ink);color:#101820;border-radius:10px;padding:10px 14px;z-index:9;text-align:center}
+#toast:empty{display:none}
+</style>
+</head>
+<body>
+<header><h1 id="title">FitJourney</h1><span class="mute" id="sync">טוען…</span></header>
+<main id="main"><div class="card">טוען את הנתונים שלך…</div></main>
+<button class="p fab" id="fab" data-a="quick" hidden>+ תיעוד</button>
+<nav id="nav"></nav>
+<div id="sheet" hidden><div id="sheetBody" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const today=()=>iso(new Date());
+const nowT=()=>new Date().toTimeString().slice(0,5);
+const addDays=(s,n)=>{const d=new Date(s+'T12:00');d.setDate(d.getDate()+n);return iso(d)};
+const fmt=s=>s.split('-').reverse().slice(0,2).join('/');
+const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+const num=v=>{if(v===''||v==null)return null;const n=parseFloat(String(v).replace(',','.'));return isFinite(n)&&n>=0?n:null};
+const show=(v,u='')=>v==null||v===''?'לא זמין':esc(v)+(u?' '+u:'');
+
+const ex=(name,sets=3,reps=10,rest=90)=>({name,sets,reps,rest});
+function defaults(){return{
+ profile:{name:'',height:null,startWeight:null,pastWeight:null},
+ goals:[],
+ vacation:'',
+ plans:[
+  {id:'A',title:'A · גוף מלא',ex:[ex('לחיצת חזה'),ex('פולי עליון'),ex('לחיצת רגליים'),ex('לחיצת כתפיים'),ex('ידיים',3,12,60),ex('פלאנק (שניות)',3,30,60)]},
+  {id:'B',title:'B · גוף מלא',ex:[ex('חזה בשיפוע'),ex('חתירה'),ex('כפיפת רגליים'),ex('גשר ישבן'),ex('כתף צד',3,12,60),ex('ידיים',3,12,60),ex('ליבה',3,12,60)]},
+  {id:'C',title:'C · אופציונלי (פלג עליון)',ex:[ex('לחיצת חזה'),ex('חתירה'),ex('כתף צד',3,12,60),ex('ידיים',3,12,60)]}],
+ schedules:[{from:'2000-01-01',days:['','','','','','','']}],
+ favorites:[],
+ menus:{'יום עבודה':'','יום לימודים':'','אימון בוקר':'','כדורגל':'','שבת':''},
+ shop:[]
+}}
+const emptyMonth=()=>({weights:[],measures:[],meals:[],workouts:[],daily:[],meds:[],events:[]});
+
+/* ---------- storage ---------- */
+const S={docs:{},ready:false,col:null,local:false};
+const LS='fitjourney.v1';
+const settings=()=>S.docs.settings||(S.docs.settings=defaults());
+const draft=()=>S.docs.draft?.active||null;
+const month=d=>{const k='m-'+d.slice(0,7);return S.docs[k]||(S.docs[k]=emptyMonth())};
+const all=k=>Object.keys(S.docs).filter(i=>i.startsWith('m-')).flatMap(i=>S.docs[i][k]||[]).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
+function setSync(){ $('#sync').textContent=S.ready?'נשמר בטלפון בלבד':'טוען…' }
+function save(id){
+ if(!S.ready)return toast('הנתונים עוד נטענים. נסה שוב בעוד רגע.');
+ try{localStorage.setItem(LS,JSON.stringify(S.docs))}catch(e){toast('השמירה במכשיר נכשלה')}
+}
+async function boot(){
+ S.local=true;
+ try{S.docs=JSON.parse(localStorage.getItem(LS))||{}}
+ catch(e){$('#main').innerHTML='<div class="card note">לא ניתן לקרוא את הנתונים השמורים. לא נשמר שום שינוי כדי לא לדרוס אותם.</div>';return}
+ S.ready=true;setSync();render();
+ navigator.storage?.persist?.();
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+
+/* ---------- logic ---------- */
+function trend(date=today()){
+ const from=addDays(date,-6),w=all('weights').filter(x=>x.date>=from&&x.date<=date);
+ const byDay={};w.forEach(x=>byDay[x.date]=x.kg);
+ const v=Object.values(byDay);
+ return v.length>=3?v.reduce((a,b)=>a+b,0)/v.length:null;
+}
+function checkGoals(){
+ const t=trend();if(t==null)return;
+ let hit=[];settings().goals.forEach(g=>{if(g.status==='pending'&&t<=g.value){g.status='achieved';g.at=today();g.avg=+t.toFixed(1);hit.push(g.value)}});
+ if(hit.length){save('settings');toast('כל הכבוד! הגעת לנקודת ציון: '+Math.min(...hit)+' ק״ג')}
+}
+const nextGoal=()=>settings().goals.filter(g=>g.status==='pending').sort((a,b)=>b.value-a.value)[0];
+function schedule(date){
+ const v=[...settings().schedules].sort((a,b)=>a.from.localeCompare(b.from)).filter(s=>s.from<=date).pop();
+ const base=v?v.days[new Date(date+'T12:00').getDay()].split(/[,+]/).map(x=>x.trim()).filter(Boolean):[];
+ const ev=month(date).events;
+ const out=base.map(label=>({label,status:ev.find(e=>e.date===date&&e.label===label)?.status||'planned'}));
+ ev.filter(e=>e.date===date&&!base.includes(e.label)).forEach(e=>out.push({label:e.label,status:e.status}));
+ return out;
+}
+function setEvent(date,label,status){
+ const m=month(date);m.events=m.events.filter(e=>!(e.date===date&&e.label===label));
+ m.events.push({date,label,status});save('m-'+date.slice(0,7));
+}
+const volume=w=>w.ex?.reduce((a,e)=>a+e.sets.filter(s=>s.done).reduce((b,s)=>b+(s.kg||0)*(s.reps||0),0),0)||0;
+const best=(name,list=all('workouts'))=>Math.max(0,...list.flatMap(w=>(w.ex||[]).filter(e=>e.name===name).flatMap(e=>e.sets.filter(s=>s.done).map(s=>s.kg||0))));
+
+/* ---------- views ---------- */
+let tab='home',range=90,period=7,workTab='train',foodTab='log',foodDate=today();
+const TABS=[['home','בית'],['food','תזונה'],['work','אימונים'],['prog','התקדמות'],['me','פרופיל']];
+const seg=(a,cur,list)=>`<div class="wrap" style="margin-top:10px">${list.map(([k,l])=>`<button class="sm ${k===cur?'on':''}" data-a="${a}" data-v="${k}">${l}</button>`).join('')}</div>`;
+const STAT={planned:'מתוכנן',completed:'בוצע',skipped:'לא בוצע',moved:'הועבר'};
+const EVLESS=['עבודה','לימודים','מנוחה / הליכה','מנוחה'];
+function eventsHtml(date){
+ const list=schedule(date);
+ return list.length?list.map(e=>`<div class="item"><span>${esc(e.label)}${e.status!=='planned'?` <span class="mute">· ${STAT[e.status]||''}</span>`:''}</span>${EVLESS.includes(e.label)?'':`<button class="sm ${e.status==='completed'?'on':''}" data-a="event" data-d="${date}" data-v="${esc(e.label)}">${e.status==='planned'?'עדכון':'שינוי'}</button>`}</div>`).join('')+(list.some(e=>e.label==='כדורגל')&&list.some(e=>e.label==='לימודים')?'<div class="mute">לימודים וכדורגל באותו יום. בחר מה מתאים, שום דבר לא מתבטל לבד.</div>':''):'<div class="mute">אין פעילות מתוכננת</div>';
+}
+function chart(){
+ const from=range?addDays(today(),-range):'0';
+ const w=all('weights').filter(x=>x.date>=from);
+ if(!w.length)return '<div class="mute">אין מדידות בטווח הזה. הוסף משקל ראשון בכפתור "+ תיעוד".</div>';
+ const t=d=>new Date(d+'T12:00')/864e5,x0=t(w[0].date),x1=t(w[w.length-1].date);
+ const g=nextGoal()?.value,vals=w.map(a=>a.kg);
+ let lo=Math.min(...vals),hi=Math.max(...vals);if(g&&lo-g<8)lo=Math.min(lo,g);lo=Math.floor(lo-1);hi=Math.ceil(hi+1);
+ const X=d=>x1===x0?170:8+(t(d)-x0)/(x1-x0)*300,Y=v=>10+(hi-v)/(hi-lo)*130;
+ const avg=w.map(a=>[a.date,trend(a.date)]).filter(a=>a[1]!=null);
+ const tx=(x,y,s,a='start')=>`<text x="${x}" y="${y}" fill="#a9bac6" font-size="10" text-anchor="${a}" direction="ltr">${s}</text>`;
+ return `<svg viewBox="0 0 340 162" role="img" aria-label="גרף משקל בקילוגרמים">
+ ${[hi,(hi+lo)/2,lo].map(v=>`<line x1="8" x2="308" y1="${Y(v)}" y2="${Y(v)}" stroke="#33485a"/>`+tx(314,Y(v)+3,+v.toFixed(1))).join('')}
+ ${g&&g>=lo?`<line x1="8" x2="308" y1="${Y(g)}" y2="${Y(g)}" stroke="#f0c172" stroke-dasharray="4 4"/>`:''}
+ <polyline fill="none" stroke="#6f8798" stroke-width="1" points="${w.map(a=>X(a.date)+','+Y(a.kg)).join(' ')}"/>
+ ${w.map(a=>`<circle cx="${X(a.date)}" cy="${Y(a.kg)}" r="2.8" fill="#f1f5f7"/>`).join('')}
+ <polyline fill="none" stroke="#a7e3a5" stroke-width="3" stroke-linecap="round" points="${avg.map(a=>X(a[0])+','+Y(a[1])).join(' ')}"/>
+ ${tx(8,156,fmt(w[0].date))}${x1>x0?tx(308,156,fmt(w[w.length-1].date),'end'):''}</svg>
+ <div class="mute">ק״ג · נקודות: מדידות · קו ירוק: ממוצע 7 ימים · קו כתום: היעד הבא · מקור: הזנה ידנית</div>`;
+}
+function goalCard(){
+ const g=nextGoal(),last=all('weights').pop(),t=trend(),p=settings().profile;
+ if(!g)return '<div class="card mute">אין יעד פעיל. אפשר להוסיף יעד בפרופיל.</div>';
+ const from=p.startWeight??all('weights')[0]?.kg??g.value,cur=t??last?.kg??from,pct=Math.max(0,Math.min(100,(from-cur)/(from-g.value||1)*100));
+ return `<div class="card"><div class="row"><span>נקודת הציון הבאה</span><span class="val">${g.value} ק״ג</span></div><div class="bar"><i style="width:${pct}%"></i></div>
+ <div class="mute">${t!=null?`לפי ממוצע 7 ימים (${t.toFixed(1)}), נשארו ${Math.max(0,t-g.value).toFixed(1)} ק״ג`:'השגת יעד מאושרת אחרי 3 מדידות בימים שונים באותו שבוע'}</div></div>`;
+}
+const V={
+home(){
+ const d=today(),last=all('weights').pop(),day=month(d).daily.find(x=>x.date===d)||{},meals=month(d).meals.filter(m=>m.date===d),p=settings().profile;
+ const tile=(l,v,u)=>`<div class="card"><div class="mute">${l}</div><div class="val">${v==null?'<span class="mute">לא הוזן</span>':esc(v)+' '+u}</div></div>`;
+ const days=Math.ceil((new Date(settings().vacation+'T12:00')-new Date())/864e5);
+ return `${draft()?'<button class="p full" data-a="resume">המשך את האימון הפתוח</button>':''}
+ <div class="card"><div class="mute">משקל אחרון${last?' · '+fmt(last.date)+' · ידני':''}</div>
+ <div class="big">${last?esc(last.kg):'—'} <span class="val">ק״ג</span></div>${last?'':`<div class="mute">משקל פתיחה: ${show(p.startWeight,'ק״ג')}. עדיין לא נרשמה מדידה.</div>`}</div>
+ ${goalCard()}
+ <div class="card"><div class="row"><b>היום · יום ${DAYS[new Date().getDay()]}</b><span class="mute">${fmt(d)}</span></div>${eventsHtml(d)}</div>
+ <div class="grid">${tile('צעדים',day.steps,'')}${tile('שינה',day.sleep,'שעות')}${tile('מים',day.water,'ליטר')}${tile('ארוחות שתועדו',meals.length||null,'')}</div>
+ <button class="full" data-a="daily">עדכון מדדים להיום</button>
+ ${settings().vacation&&days>=0?`<div class="card mute">${fmt(settings().vacation)}/${settings().vacation.slice(0,4)} · חופשה. נקודת סיכום מצב, בלי דרישת משקל.</div>`:''}`;
+},
+food(){
+ let h=seg('foodTab',foodTab,[['log','יומן אוכל'],['menu','תפריטים'],['shop','קניות']]);
+ const s=settings();
+ if(foodTab==='log'){
+  const meals=month(foodDate).meals.filter(m=>m.date===foodDate).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  const sum=k=>{const v=meals.map(m=>m[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0))+(v.length<meals.length?' (חלקי)':''):null};
+  h+=`<label>תאריך<input type="date" id="foodDate" value="${foodDate}" data-c="foodDate"></label>
+  <div class="card">${meals.map(m=>`<div class="item"><span><b>${esc(m.type)}</b> <span class="mute">${esc(m.time)}</span><br>${esc(m.text)}${m.note?`<br><span class="mute">${esc(m.note)}</span>`:''}</span><button class="sm" data-a="meal" data-v="${m.id}">עריכה</button></div>`).join('')||'<div class="mute">לא תועדו ארוחות ביום הזה.</div>'}</div>
+  <div class="grid">${[['קלוריות','kcal'],['חלבון (ג׳)','protein'],['פחמימות (ג׳)','carbs'],['שומן (ג׳)','fat']].map(([l,k])=>`<div class="card"><div class="mute">${l}</div><div class="val">${sum(k)??'<span class="mute">לא זמין</span>'}</div></div>`).join('')}</div>
+  <button class="p full" data-a="meal">+ הוספת ארוחה</button><button class="full" data-a="copyDay">העתק את ארוחות היום הקודם</button>
+  <h2>ארוחות קבועות</h2><div class="card">${s.favorites.map(f=>`<div class="item"><span>${esc(f.text)}</span><span class="wrap" style="flex-wrap:nowrap"><button class="sm p" data-a="useFav" data-v="${f.id}">תעד</button><button class="sm danger" data-a="delFav" data-v="${f.id}" aria-label="הסר">✕</button></span></div>`).join('')||'<div class="mute">אפשר לשמור ארוחה כקבועה בזמן התיעוד.</div>'}</div>`;
+ }else if(foodTab==='menu'){
+  h+=`<div class="card"><div class="mute">תפריט לפי סוג יום. נשמר כשיוצאים מהשדה. הכנת אוכל: פעמיים בשבוע.</div>${Object.keys(s.menus).map((k,i)=>`<label>${esc(k)}<textarea id="menu${i}" rows="4" data-c="menu" data-v="${esc(k)}" placeholder="בוקר:&#10;צהריים:&#10;ביניים:&#10;ערב:">${esc(s.menus[k])}</textarea></label>`).join('')}</div>`;
+ }else{
+  const L={need:'לקנות',home:'יש בבית',bought:'נקנה',ready:'הוכן'};
+  h+=`<div class="card">${s.shop.map(i=>`<div class="item"><span>${esc(i.name)}</span><span class="wrap" style="flex-wrap:nowrap"><button class="sm ${i.state!=='need'?'on':''}" data-a="shopState" data-v="${i.id}">${L[i.state]}</button><button class="sm danger" data-a="shopDel" data-v="${i.id}" aria-label="הסר">✕</button></span></div>`).join('')||'<div class="mute">הרשימה ריקה.</div>'}</div>
+  <label>מוצר חדש<input id="shopNew" enterkeyhint="done"></label><button class="p full" data-a="shopAdd">הוסף לרשימה</button>`;
+ }
+ return h;
+},
+work(){
+ const dr=draft();
+ if(dr&&workTab==='train')return workoutHtml(dr);
+ let h=seg('workTab',workTab,[['train','אימון'],['week','יומן שבועי'],['hist','היסטוריה']]);
+ if(workTab==='train'){
+  h+=settings().plans.map(p=>`<div class="card"><div class="row"><b>${esc(p.title)}</b><button class="sm" data-a="plan" data-v="${p.id}">עריכה</button></div><div class="mute">${p.ex.map(e=>esc(e.name)).join(' · ')}</div><button class="p full" data-a="start" data-v="${p.id}">התחל אימון</button></div>`).join('')+'<button class="full" data-a="activity">תיעוד כדורגל / הליכה / פעילות</button>';
+ }else if(workTab==='week'){
+  const sun=addDays(today(),-new Date().getDay());
+  h+=Array.from({length:14},(_,i)=>addDays(sun,i)).filter(d=>d>=today()||d>=sun).map(d=>`<div class="card"><div class="row"><b>יום ${DAYS[new Date(d+'T12:00').getDay()]}${d===today()?' · היום':''}</b><span class="mute">${fmt(d)}</span></div>${eventsHtml(d)}</div>`).join('')+'<button class="full" data-a="schedule">שינוי מערכת השבוע מתאריך מסוים</button>';
+ }else{
+  const list=all('workouts').reverse(),names=[...new Set(list.flatMap(w=>(w.ex||[]).map(e=>e.name)))].filter(n=>best(n,list)>0);
+  h+=(names.length?`<h2>שיאים אישיים</h2><div class="card">${names.map(n=>`<div class="item"><span>${esc(n)}</span><b>${best(n,list)} ק״ג</b></div>`).join('')}</div>`:'')+'<h2>אימונים ופעילויות</h2><div class="card">'+(list.map(w=>`<div class="item"><span><b>${esc(w.title)}</b> <span class="mute">${fmt(w.date)}</span><br><span class="mute">${w.min!=null?w.min+' דק׳':''}${w.ex?` · נפח ${volume(w).toLocaleString('he-IL')} ק״ג`:''}${w.hr!=null?` · דופק ממוצע ${w.hr}`:''}${w.km!=null?` · ${w.km} ק״מ`:''}</span></span><button class="sm" data-a="viewW" data-v="${w.id}">פרטים</button></div>`).join('')||'<div class="mute">עדיין לא נשמרו אימונים.</div>')+'</div>';
+ }
+ return h;
+},
+prog(){
+ const from=addDays(today(),-(period-1)),prevFrom=addDays(from,-period);
+ const inP=k=>all(k).filter(x=>x.date>=from&&x.date<=today());
+ const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+ const w=avg(inP('weights').map(x=>x.kg)),pw=avg(all('weights').filter(x=>x.date>=prevFrom&&x.date<from).map(x=>x.kg));
+ const wo=inP('workouts'),strength=wo.filter(x=>x.ex),daily=inP('daily'),meals=inP('meals');
+ const dm=k=>{const v=daily.map(d=>d[k]).filter(x=>x!=null);return v.length?`${+avg(v).toFixed(1)} <span class="mute">(${v.length} ימים)</span>`:'לא זמין'};
+ let planned=0;for(let i=0;i<period;i++)planned+=schedule(addDays(from,i)).filter(e=>e.label.startsWith('כוח')).length;
+ const r=(l,v)=>`<div class="item"><span>${l}</span><b>${v}</b></div>`;
+ const ms=all('measures'),F={waist:'בטן',chest:'חזה',hips:'מותניים',arm:'זרוע',thigh:'ירך',fat:'אחוז שומן'};
+ return `<h2>משקל</h2>${seg('range',range,[[30,'30 יום'],[90,'90 יום'],[0,'הכל']])}<div class="card">${chart()}</div>
+ <h2>דוח</h2>${seg('period',period,[[7,'שבועי'],[30,'חודשי']])}<div class="card"><div class="mute">${fmt(from)} עד ${fmt(today())}</div>
+ ${r('משקל ממוצע',w==null?'לא זמין':w.toFixed(1)+' ק״ג')}${r('שינוי מהתקופה הקודמת',w==null||pw==null?'אין מספיק מידע':`<bdi dir="ltr">${w-pw>0?'+':''}${(w-pw).toFixed(1)}</bdi> ק״ג`)}
+ ${r('אימוני כוח (בוצע / מתוכנן)',strength.length+' / '+planned)}${r('נפח עבודה',strength.reduce((a,x)=>a+volume(x),0).toLocaleString('he-IL')+' ק״ג')}
+ ${r('פעילויות אחרות',wo.length-strength.length)}${r('ארוחות שתועדו',meals.length)}${r('צעדים ביום',dm('steps'))}${r('שעות שינה',dm('sleep'))}${r('דופק במנוחה',dm('rhr'))}${r('אנרגיה פעילה (קק״ל)',dm('energy'))}</div>
+ <h2>היקפים</h2><div class="card">${ms.length?Object.entries(F).map(([k,l])=>{const v=ms.filter(m=>m[k]!=null);if(!v.length)return'';const a=v[0],b=v[v.length-1];return r(l,`${b[k]}${k==='fat'?'%':' ס״מ'}${v.length>1?` <span class="mute">(מ-${a[k]} ב-${fmt(a.date)})</span>`:''}`)}).join(''):'<div class="mute">עדיין אין מדידות היקפים.</div>'}</div>
+ <button class="p full" data-a="measure">+ מדידת היקפים</button>
+ <h2>היסטוריית מדידות</h2><div class="card">${[...all('weights').map(x=>({...x,k:'weights',l:x.kg+' ק״ג'})),...ms.map(x=>({...x,k:'measures',l:'היקפים'}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,40).map(x=>`<div class="item"><span>${fmt(x.date)}/${x.date.slice(2,4)} · ${x.l}</span><button class="sm" data-a="${x.k==='weights'?'weight':'measure'}" data-v="${x.id}">עריכה</button></div>`).join('')||'<div class="mute">ריק</div>'}</div>`;
+},
+me(){
+ const s=settings(),p=s.profile,meds=all('meds').reverse();
+ const field=(k,l,t='number')=>`<label>${l}<input id="p_${k}" type="${t}" inputmode="${t==='number'?'decimal':'text'}" value="${esc(p[k])}" data-c="profile" data-v="${k}"></label>`;
+ return `<div class="card">${field('name','שם לפנייה','text')}${field('height','גובה (ס״מ)')}${field('startWeight','משקל פתיחה (ק״ג)')}${field('pastWeight','משקל היסטורי, משוער (ק״ג)')}
+ <label>תאריך נקודת הסיכום (חופשה)<input id="vac" type="date" value="${s.vacation}" data-c="vacation"></label></div>
+ <h2>נקודות ציון</h2><div class="card">${[...s.goals].sort((a,b)=>b.value-a.value).map(g=>`<div class="item"><span>${g.value} ק״ג <span class="mute">${g.status==='achieved'?'· הושג '+fmt(g.at):''}</span></span><button class="sm danger" data-a="delGoal" data-v="${g.id}">הסר</button></div>`).join('')}
+ <label>יעד משקל חדש<input id="goalNew" inputmode="decimal"></label><button class="full" data-a="addGoal">הוסף יעד</button></div>
+ <h2>מעקב תרופה</h2><div class="card">${meds.slice(0,10).map(m=>`<div class="item"><span>${fmt(m.date)} · ${esc(m.drug)} ${esc(m.dose)}<br><span class="mute">${esc([m.appetite&&'תיאבון: '+m.appetite,m.side].filter(Boolean).join(' · '))}</span></span><button class="sm" data-a="med" data-v="${m.id}">עריכה</button></div>`).join('')||'<div class="mute">אין תיעוד.</div>'}
+ <button class="p full" data-a="med">+ תיעוד הזרקה</button><div class="mute">תיעוד בלבד. שינוי מינון נעשה רק מול הרופא. תופעות לוואי שנמשכות, כדאי לפנות לגורם רפואי.</div></div>
+ <h2>הנתונים שלי</h2><div class="card"><div class="mute">הנתונים נשמרים בטלפון הזה בלבד. מחיקת האפליקציה או נתוני Safari מוחקת אותם, לכן כדאי לשמור גיבוי בקובץ מדי פעם.</div>
+ <button class="full" data-a="export" data-v="json">ייצוא גיבוי מלא</button><button class="full" data-a="export" data-v="csv">ייצוא משקלים ל-CSV</button>
+ <label>שחזור מקובץ גיבוי<input type="file" id="importFile" accept=".json,application/json" data-c="import"></label>
+ <button class="full danger" data-a="wipe">מחיקת כל הנתונים</button></div>`;
+}};
+function workoutHtml(w){
+ return `<div class="card row"><div><b>${esc(w.title)}</b><div class="mute">${w.paused?'מושהה':'פעיל'} · <span id="clock"></span></div></div><button class="sm" data-a="pause">${w.paused?'המשך':'השהה'}</button></div>
+ ${w.ex.map((e,i)=>`<div class="card"><b>${esc(e.name)}</b><div class="mute">מנוחה ${e.rest} שנ׳ · שיא: ${best(e.name)||'אין עדיין'}</div>
+ <div class="set mute"><span></span><span>ק״ג</span><span>חזרות</span><span>בוצע</span><span></span></div>
+ ${e.sets.map((s,j)=>`<div class="set"><span>${j+1}</span><input id="kg${i}_${j}" inputmode="decimal" aria-label="משקל" value="${s.kg??''}" data-c="set" data-i="${i}" data-j="${j}" data-v="kg"><input id="rp${i}_${j}" inputmode="numeric" aria-label="חזרות" value="${s.reps??''}" data-c="set" data-i="${i}" data-j="${j}" data-v="reps"><button class="${s.done?'on':''}" data-a="done" data-i="${i}" data-j="${j}" aria-pressed="${!!s.done}" aria-label="סט בוצע">✓</button><button class="danger" data-a="delSet" data-i="${i}" data-j="${j}" aria-label="מחק סט">✕</button></div>`).join('')}
+ <button class="sm" style="margin-top:8px" data-a="addSet" data-i="${i}">+ סט</button></div>`).join('')}
+ <button class="p full" data-a="finish">סיום ושמירת האימון</button><button class="full danger" data-a="discard">ביטול האימון</button>`;
+}
+function render(){
+ if(!S.ready)return;
+ const n=settings().profile.name;
+ $('#title').textContent=tab==='home'?`שלום${n?', '+n:''}`:TABS.find(t=>t[0]===tab)[1];
+ $('#nav').innerHTML=TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" data-a="tab" data-v="${k}">${l}</button>`).join('');
+ $('#main').innerHTML=V[tab]();
+ $('#fab').hidden=!!(tab==='work'&&draft());
+ tick();
+}
+
+/* ---------- sheets ---------- */
+let onSave=null;
+function sheet(title,body,save_,del){
+ onSave=save_;sheet.del=del;
+ $('#sheetBody').innerHTML=`<div class="row"><h1>${esc(title)}</h1><button class="sm" data-a="close">סגור</button></div>${body}${save_?'<button class="p full" data-a="save">שמירה</button>':''}${del?'<button class="full danger" data-a="del">מחיקה</button>':''}`;
+ $('#sheet').hidden=false;
+}
+const close=()=>{$('#sheet').hidden=true;onSave=null};
+function confirmBox(title,text,go){sheet(title,`<p>${esc(text)}</p><button class="p full" data-a="save">כן, להמשיך</button>`,null);onSave=go}
+const inp=(id,l,v='',t='text',mode='')=>`<label>${l}<input id="f_${id}" type="${t}" ${mode?`inputmode="${mode}"`:''} value="${esc(v)}"></label>`;
+const dec=(id,l,v)=>inp(id,l,v??'','text','decimal');
+const sel=(id,l,opts,v)=>`<label>${l}<select id="f_${id}">${opts.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+const f=id=>$('#f_'+id).value.trim();
+/* insert or replace an entry, moving it between months if its date changed */
+function put(kind,item,old){
+ if(old)drop(kind,old);
+ month(item.date)[kind].push(item);save('m-'+item.date.slice(0,7));
+}
+function drop(kind,old){const m=month(old.date);m[kind]=m[kind].filter(x=>x.id!==old.id);save('m-'+old.date.slice(0,7))}
+function entry(kind,id,title,body,read){
+ const old=id?all(kind).find(x=>x.id===id):null,o=old||{date:kind==='meals'&&tab==='food'?foodDate:today()};
+ sheet(title,inp('date','תאריך',o.date,'date')+body(o),()=>{
+  const d=f('date');if(!d)return toast('חסר תאריך'),false;
+  const v=read();if(!v)return false;
+  put(kind,{id:old?.id||uid(),date:d,...v},old);if(kind==='weights')checkGoals();
+ },old?()=>drop(kind,old):null);
+}
+const forms={
+ weight:id=>entry('weights',id,'משקל',o=>dec('kg','משקל (ק״ג)',o.kg)+inp('note','הערה',o.note),()=>{
+  const kg=num(f('kg'));if(kg==null||kg<30||kg>300)return toast('הזן משקל בין 30 ל-300 ק״ג'),null;return{kg,note:f('note')}}),
+ measure:id=>{const F=[['waist','היקף בטן'],['chest','חזה'],['hips','מותניים'],['arm','זרוע'],['thigh','ירך'],['fat','אחוז שומן (אם נמדד)']];
+  entry('measures',id,'היקפים (ס״מ)',o=>F.map(([k,l])=>dec(k,l,o[k])).join('')+inp('note','הערה',o.note),()=>{
+   const v=Object.fromEntries(F.map(([k])=>[k,num(f(k))]));if(Object.values(v).every(x=>x==null))return toast('הזן לפחות מדידה אחת'),null;return{...v,note:f('note')}})},
+ meal:id=>entry('meals',id,'ארוחה',o=>sel('type','סוג',['בוקר','צהריים','ביניים','ערב','מתוק'],o.type)+inp('time','שעה',o.time||nowT(),'time')+`<label>מה אכלת (רכיבים וכמויות)<textarea id="f_text" rows="3">${esc(o.text)}</textarea></label><div class="mute">ערכים תזונתיים, רק אם ידועים:</div>`+dec('kcal','קלוריות',o.kcal)+dec('protein','חלבון (ג׳)',o.protein)+dec('carbs','פחמימות (ג׳)',o.carbs)+dec('fat','שומן (ג׳)',o.fat)+inp('note','שובע / הערה',o.note)+sel('fav','לשמור כארוחה קבועה?',['לא','כן']),()=>{
+  const text=f('text');if(!text)return toast('כתוב מה אכלת'),null;
+  const v={type:f('type'),time:f('time'),text,note:f('note')};['kcal','protein','carbs','fat'].forEach(k=>v[k]=num(f(k)));
+  if(f('fav')==='כן'){settings().favorites.push({id:uid(),text,type:v.type,kcal:v.kcal,protein:v.protein,carbs:v.carbs,fat:v.fat});save('settings')}
+  return v}),
+ daily(){const d=today(),o=month(d).daily.find(x=>x.date===d)||{};
+  const F=[['steps','צעדים'],['sleep','שעות שינה'],['water','מים (ליטר)'],['rhr','דופק במנוחה'],['energy','אנרגיה פעילה (קק״ל)'],['fatigue','עייפות (1 עד 5)']];
+  sheet('מדדים להיום',F.map(([k,l])=>dec(k,l,o[k])).join(''),()=>{const v={id:d,date:d};F.forEach(([k])=>v[k]=num(f(k)));put('daily',v,o.id?o:null)})},
+ activity:(_,label)=>entry('workouts',null,'פעילות',()=>sel('title','סוג',['כדורגל','הליכה','ריצה','אחר'],label)+dec('min','משך (דקות)')+dec('km','מרחק (ק״מ)')+dec('hr','דופק ממוצע')+inp('note','הערה'),()=>{
+  const d=f('date'),t=f('title');if(schedule(d).some(e=>e.label===t))setEvent(d,t,'completed');
+  return{title:t,min:num(f('min')),km:num(f('km')),hr:num(f('hr')),note:f('note')}}),
+ med:id=>{const last=all('meds').pop();entry('meds',id,'תיעוד תרופה',o=>inp('time','שעה',o.time||nowT(),'time')+inp('drug','שם התרופה',o.drug??last?.drug??'')+inp('dose','מינון לפי המרשם',o.dose??last?.dose??'')+sel('appetite','תיאבון',['','נמוך','רגיל','גבוה'],o.appetite)+inp('side','תופעות לוואי',o.side),()=>{
+  if(!f('drug'))return toast('חסר שם תרופה'),null;return{time:f('time'),drug:f('drug'),dose:f('dose'),appetite:f('appetite'),side:f('side')}})}
+};
+function planSheet(id){
+ const p=settings().plans.find(x=>x.id===id);
+ sheet('עריכת תוכנית',inp('title','שם',p.title)+`<label>תרגיל בכל שורה: שם | סטים | חזרות | מנוחה בשניות<textarea id="f_ex" rows="10">${esc(p.ex.map(e=>[e.name,e.sets,e.reps,e.rest].join(' | ')).join('\n'))}</textarea></label>`,()=>{
+  const list=f('ex').split('\n').map(l=>l.split('|').map(s=>s.trim())).filter(a=>a[0]).map(a=>ex(a[0],Math.min(20,num(a[1])||3),num(a[2])??10,num(a[3])??90));
+  if(!list.length)return toast('הוסף לפחות תרגיל אחד'),false;
+  p.title=f('title')||p.title;p.ex=list;save('settings')});
+}
+function scheduleSheet(){
+ const cur=[...settings().schedules].sort((a,b)=>a.from.localeCompare(b.from)).pop();
+ sheet('מערכת שבועית',inp('from','בתוקף מתאריך',today(),'date')+'<div class="mute">ימים לפני התאריך הזה לא משתנים. הפרד פעילויות בפסיק.</div>'+DAYS.map((d,i)=>inp('d'+i,'יום '+d,cur.days[i])).join(''),()=>{
+  const from=f('from');if(!from)return toast('חסר תאריך'),false;
+  const s=settings();s.schedules=s.schedules.filter(x=>x.from!==from);s.schedules.push({from,days:DAYS.map((_,i)=>f('d'+i))});save('settings')});
+}
+
+/* ---------- workout ---------- */
+const saveDraft=()=>save('draft');
+function start(id){
+ const p=settings().plans.find(x=>x.id===id),prev=all('workouts').reverse();
+ S.docs.draft={active:{title:p.title,planId:id,date:today(),started:Date.now(),acc:0,paused:false,ex:p.ex.map(e=>{
+  const last=prev.flatMap(w=>w.ex||[]).find(x=>x.name===e.name)?.sets||[];
+  return{name:e.name,rest:e.rest,sets:Array.from({length:e.sets},(_,j)=>({kg:last[j]?.kg??null,reps:last[j]?.reps??e.reps,done:false}))}})}};
+ saveDraft();
+}
+const elapsed=w=>w.acc+(w.paused?0:Date.now()-w.started);
+let restEnd=0;
+const mmss=ms=>`${Math.floor(ms/60000)}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}`;
+function tick(){
+ const w=draft(),c=$('#clock');if(!w||!c)return;
+ const left=restEnd-Date.now();
+ c.textContent=mmss(elapsed(w))+(left>0?' · מנוחה '+mmss(left+999):'');
+ if(restEnd&&left<=0){restEnd=0;toast('המנוחה הסתיימה');navigator.vibrate?.(300)}
+}
+setInterval(tick,1000);
+function finish(){
+ const w=draft();
+ const done=w.ex.map(e=>({name:e.name,sets:e.sets.filter(s=>s.done)})).filter(e=>e.sets.length);
+ if(!done.length)return toast('סמן ✓ על לפחות סט אחד שביצעת');
+ const records=done.filter(e=>{const b=best(e.name);return b>0&&Math.max(...e.sets.map(s=>s.kg||0))>b}).map(e=>e.name);
+ const min=Math.round(elapsed(w)/60000);
+ put('workouts',{id:uid(),date:w.date,title:w.title,min,ex:done});
+ const label=schedule(w.date).find(e=>e.label==='כוח '+w.planId);if(label)setEvent(w.date,label.label,'completed');
+ S.docs.draft={active:null};saveDraft();restEnd=0;workTab='hist';
+ const n=all('workouts').filter(x=>x.ex).length;
+ toast(records.length?'שיא חדש: '+records.join(', '):n===10||n===25?`${n} אימוני כוח. כל הכבוד!`:'האימון נשמר');
+}
+
+/* ---------- backup ---------- */
+async function exportData(kind){
+ const data=kind==='json'?JSON.stringify({app:'fitjourney',v:1,docs:S.docs},null,1):'\ufeffdate,weight_kg\n'+all('weights').map(w=>w.date+','+w.kg).join('\n');
+ const filename=`fitjourney-${today()}.${kind}`;
+ try{
+  const file=new File([data],filename,{type:kind==='json'?'application/json':'text/csv'});
+  if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=filename;a.click()}
+ }catch(e){if(e.name!=='AbortError')toast('הקובץ לא נשמר')}
+}
+async function importData(file){
+ try{
+  const j=JSON.parse(await file.text());
+  if(j.app!=='fitjourney'||!j.docs?.settings?.profile)throw 0;
+  const keys=Object.keys(j.docs).filter(k=>/^(settings|draft|m-\d{4}-\d{2})$/.test(k));
+  /* ids are used inside attributes, so accept only plain ones */
+  JSON.stringify(j.docs,(k,v)=>{if((k==='id'&&!/^[\w-]+$/.test(v))||(['date','from','at','vacation'].includes(k)&&v!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(v))||(['kg','reps','value','min','km','hr','rest'].includes(k)&&v!==null&&typeof v!=='number'))throw 0;return v});
+  confirmBox('שחזור גיבוי','הנתונים מהקובץ יחליפו את נתוני אותם חודשים ואת ההגדרות.',()=>{keys.forEach(k=>{S.docs[k]=j.docs[k];save(k)});toast('הגיבוי שוחזר')});
+ }catch(e){toast('זה לא קובץ גיבוי תקין של FitJourney')}
+}
+
+/* ---------- events ---------- */
+let toastT;
+function toast(m){$('#toast').textContent=m;clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').textContent='',3500)}
+document.addEventListener('click',ev=>{
+ if(ev.target.id==='sheet')return close();
+ const b=ev.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a,v=b.dataset.v,i=+b.dataset.i,j=+b.dataset.j;
+ if(!S.ready)return toast('הנתונים עוד נטענים');
+ const s=settings(),w=draft();
+ if(a==='close')return close();
+ if(a==='save'){const fn=onSave;if(!fn)return;const r=fn();if(r!==false){close();render()}return}
+ if(a==='del'){const fn=sheet.del;return confirmBox('מחיקה','למחוק את הרשומה?',fn)}
+ if(a==='tab'){tab=v;scrollTo(0,0)}
+ else if(a==='quick')return sheet('מה לתעד?',[['weight','משקל'],['meal','ארוחה'],['goWork','אימון כוח'],['activity','כדורגל / פעילות'],['daily','שינה, צעדים, מים'],['measure','היקפים']].map(([k,l])=>`<button class="full" data-a="${k}">${l}</button>`).join(''));
+ else if(forms[a])return forms[a](v);
+ else if(a==='goWork'){close();tab='work';workTab='train'}
+ else if(a==='resume'){tab='work';workTab='train'}
+ else if(a==='foodTab')foodTab=v;
+ else if(a==='workTab')workTab=v;
+ else if(a==='range')range=+v;
+ else if(a==='period')period=+v;
+ else if(a==='event'){const d=b.dataset.d;return sheet(v,`<div class="mute">${fmt(d)}</div>`+[['completed','בוצע'],['skipped','לא בוצע'],['planned','החזר למתוכנן']].map(([k,l])=>`<button class="full" data-a="setEv" data-v="${k}" data-d="${d}" data-l="${esc(v)}">${l}</button>`).join('')+inp('to','או העבר לתאריך','','date')+`<button class="full" data-a="moveEv" data-d="${d}" data-l="${esc(v)}">העבר</button>`)}
+ else if(a==='setEv'){setEvent(b.dataset.d,b.dataset.l,v);close()}
+ else if(a==='moveEv'){const to=f('to');if(!to||to===b.dataset.d)return toast('בחר תאריך אחר');setEvent(b.dataset.d,b.dataset.l,'moved');setEvent(to,b.dataset.l,'planned');close()}
+ else if(a==='schedule')return scheduleSheet();
+ else if(a==='plan')return planSheet(v);
+ else if(a==='start')start(v);
+ else if(a==='pause'){if(w.paused){w.started=Date.now();w.paused=false}else{w.acc=elapsed(w);w.paused=true}saveDraft()}
+ else if(a==='done'){const x=w.ex[i].sets[j];x.done=!x.done;if(x.done)restEnd=Date.now()+w.ex[i].rest*1000;saveDraft()}
+ else if(a==='addSet'){const l=w.ex[i].sets;l.push({...(l[l.length-1]||{kg:null,reps:10}),done:false});saveDraft()}
+ else if(a==='delSet'){w.ex[i].sets.splice(j,1);saveDraft()}
+ else if(a==='finish')finish();
+ else if(a==='discard')return confirmBox('ביטול אימון','האימון הפתוח יימחק בלי להישמר.',()=>{S.docs.draft={active:null};saveDraft()});
+ else if(a==='viewW'){const x=all('workouts').find(y=>y.id===v);return sheet(x.title,`<div class="mute">${fmt(x.date)}${x.min!=null?' · '+x.min+' דק׳':''}</div>${(x.ex||[]).map(e=>`<h2>${esc(e.name)}</h2><div>${e.sets.map(s=>`<bdi>${s.kg??0} ק״ג × ${s.reps??0}</bdi>`).join(' · ')}</div>`).join('')}${x.note?`<p>${esc(x.note)}</p>`:''}`,null,()=>drop('workouts',x))}
+ else if(a==='useFav'){const x=s.favorites.find(y=>y.id===v);const{id,...m}=x;put('meals',{...m,id:uid(),date:foodDate,time:nowT()});toast('הארוחה תועדה')}
+ else if(a==='delFav'){s.favorites=s.favorites.filter(y=>y.id!==v);save('settings')}
+ else if(a==='copyDay'){const p=addDays(foodDate,-1),l=month(p).meals.filter(m=>m.date===p);if(!l.length)return toast('אין ארוחות ביום הקודם');l.forEach(m=>put('meals',{...m,id:uid(),date:foodDate}));toast('הארוחות הועתקו')}
+ else if(a==='shopAdd'){const n=$('#shopNew').value.trim();if(!n)return;s.shop.push({id:uid(),name:n,state:'need'});save('settings')}
+ else if(a==='shopState'){const x=s.shop.find(y=>y.id===v),o=['need','home','bought','ready'];x.state=o[(o.indexOf(x.state)+1)%4];save('settings')}
+ else if(a==='shopDel'){s.shop=s.shop.filter(y=>y.id!==v);save('settings')}
+ else if(a==='addGoal'){const n=num($('#goalNew').value);if(n==null||n<30||n>300)return toast('הזן משקל תקין');s.goals.push({id:uid(),value:n,status:'pending'});save('settings');checkGoals()}
+ else if(a==='delGoal'){s.goals=s.goals.filter(y=>y.id!==v);save('settings')}
+ else if(a==='export')return exportData(v);
+ else if(a==='wipe')return confirmBox('מחיקת כל הנתונים','כל המדידות, הארוחות, האימונים וההגדרות יימחקו לצמיתות. כדאי לייצא גיבוי קודם.',()=>{const k=Object.keys(S.docs);S.docs={};k.forEach(save)});
+ render();
+});
+document.addEventListener('change',ev=>{
+ const e=ev.target,c=e.dataset.c;if(!c||!S.ready)return;
+ const s=settings(),v=e.dataset.v;
+ if(c==='set'){const w=draft();w.ex[+e.dataset.i].sets[+e.dataset.j][v]=num(e.value);saveDraft()}
+ else if(c==='foodDate'){if(e.value){foodDate=e.value;render()}}
+ else if(c==='menu'){s.menus[v]=e.value;save('settings')}
+ else if(c==='profile'){s.profile[v]=v==='name'?e.value.trim():num(e.value);save('settings')}
+ else if(c==='vacation'){if(e.value){s.vacation=e.value;save('settings')}}
+ else if(c==='import'&&e.files[0]){importData(e.files[0]);e.value=''}
+});
+boot();
+</script>
+</body>
+</html>
