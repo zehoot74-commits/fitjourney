@@ -53,6 +53,8 @@ nav button.on{background:var(--card2);color:var(--mint)}
 .set input{text-align:center;padding:6px}.set button{padding:0}
 .bar{height:8px;background:var(--bg);border-radius:9px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--mint)}
 .note{border-inline-start:4px solid var(--warn)}
+.day{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:start;background:none;border-radius:8px;border-top:1px solid #33485a;padding:8px;margin-top:4px}
+.day.now{background:var(--card2);box-shadow:inset -3px 0 var(--mint)}
 svg{width:100%;height:auto;display:block}
 #toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:16px;right:16px;max-width:488px;margin:auto;background:var(--ink);color:#101820;border-radius:10px;padding:10px 14px;z-index:9;text-align:center}
 #toast:empty{display:none}
@@ -180,19 +182,70 @@ function goalCard(){
  return `<div class="card"><div class="row"><span>נקודת הציון הבאה</span><span class="val">${g.value} ק״ג</span></div><div class="bar"><i style="width:${pct}%"></i></div>
  <div class="mute">${t!=null?`לפי ממוצע 7 ימים (${t.toFixed(1)}), נשארו ${Math.max(0,t-g.value).toFixed(1)} ק״ג`:'השגת יעד מאושרת אחרי 3 מדידות בימים שונים באותו שבוע'}</div></div>`;
 }
+function statusCard(){
+ const p=settings().profile,last=all('weights').pop(),cur=last?.kg??p.startWeight,t=trend();
+ const waist=all('measures').filter(m=>m.waist!=null).pop();
+ const from=addDays(today(),-new Date().getDay());
+ const strength=all('workouts').filter(w=>w.ex&&w.date>=from&&w.date<=today()).length;
+ const diff=cur!=null&&p.startWeight!=null?+(cur-p.startWeight).toFixed(1):null;
+ const r=(l,v)=>`<div class="item"><span class="mute">${l}</span><b>${v}</b></div>`;
+ return `<div class="card"><div class="mute">המצב הנוכחי${last?' · נשקל ב-'+fmt(last.date):cur!=null?' · משקל פתיחה, עדיין לא נרשמה שקילה':''}</div>
+ <div class="big">${cur!=null?esc(cur):'—'} <span class="val">ק״ג</span></div>
+ ${r('שינוי ממשקל הפתיחה',diff==null||!last?'לא זמין':`<bdi dir="ltr">${diff>0?'+':''}${diff}</bdi> ק״ג`)}
+ ${r('ממוצע 7 ימים',t==null?'לא זמין':t.toFixed(1)+' ק״ג')}
+ ${r('אימוני כוח השבוע',strength)}
+ ${r('היקף בטן',waist?esc(waist.waist)+' ס״מ':'לא זמין')}
+ <button class="p full" data-a="weight">עדכון משקל</button></div>`;
+}
+function weekCard(){
+ const sun=addDays(today(),-new Date().getDay()),med=settings().med;
+ const rows=Array.from({length:7},(_,i)=>{
+  const d=addDays(sun,i),now=d===today();
+  const items=schedule(d).map(e=>esc(e.label)+(e.status==='completed'?' ✓':e.status==='planned'?'':' ('+STAT[e.status]+')'));
+  if(med&&med.day===i)items.push('זריקה '+esc(med.time)+(all('meds').some(m=>m.date===d)?' ✓':''));
+  return `<button class="day ${now?'now':''}" data-a="openDay" data-d="${d}"><span><b>${DAYS[i]}</b> <span class="mute">${fmt(d)}${now?' · היום':''}</span></span><span>${items.join(' · ')||'<span class="mute">אין תכנון</span>'}</span></button>`}).join('');
+ const empty=!settings().schedules.some(x=>x.days.some(Boolean));
+ return `<div class="card"><b>היומן השבועי</b>${rows}<div class="mute">לחיצה על יום לעדכון ביצוע או העברה.</div>
+ <button class="full" data-a="schedule">${empty?'מילוי המערכת השבועית':'עריכת המערכת השבועית'}</button></div>`;
+}
+/* most recent scheduled injection date, today included */
+const lastDue=med=>addDays(today(),-((new Date().getDay()-med.day+7)%7));
+function injectionCard(){
+ const med=settings().med;
+ if(!med)return '<div class="card"><b>זריקה שבועית</b><div class="mute">הגדרה חד-פעמית, ואחריה תיעוד בלחיצה אחת.</div><button class="p full" data-a="medSetup">הגדרת זריקה</button></div>';
+ const logs=all('meds'),last=logs[logs.length-1],due=lastDue(med),doneToday=logs.some(m=>m.date===today());
+ const next=due===today()&&!doneToday?due:addDays(due,7);
+ const missed=last&&due<today()&&!logs.some(m=>m.date>=addDays(due,-3));
+ return `<div class="card"><div class="row"><b>${esc(med.drug)} ${esc(med.dose)}</b><button class="sm" data-a="medSetup">הגדרות</button></div>
+ <div class="mute">כל יום ${DAYS[med.day]} ב-${esc(med.time)} · הבאה: ${next===today()?'היום':fmt(next)}${last?' · אחרונה: '+fmt(last.date):''}</div>
+ ${missed?`<div class="mute">לא תועדה זריקה ליום ${DAYS[med.day]} ${fmt(due)}.</div><button class="full" data-a="inject" data-d="${due}">הזרקתי ב-${fmt(due)}</button>`:''}
+ <button class="p full" data-a="inject" data-d="${today()}" ${doneToday?'disabled':''}>${doneToday?'✓ תועדה היום':'תיעוד זריקה'}</button></div>`;
+}
+function inject(date){
+ const med=settings().med;
+ const add=()=>{
+  const scheduled=new Date(date+'T12:00').getDay()===med.day&&(date<today()||nowT()>=med.time);
+  put('meds',{id:uid(),date,time:scheduled?med.time:nowT(),drug:med.drug,dose:med.dose,appetite:'',side:''});toast('הזריקה תועדה')};
+ const near=all('meds').find(m=>m.date>=addDays(date,-4)&&m.date<=addDays(date,4));
+ if(near)return confirmBox('כבר תועדה זריקה',`רשומה זריקה ב-${fmt(near.date)}. לתעד עוד אחת ב-${fmt(date)}?`,add);
+ add();render();
+}
+function medSetup(){
+ const last=all('meds').pop(),m=settings().med||{drug:last?.drug||'',dose:last?.dose||'',day:3,time:'07:00'};
+ sheet('הגדרת זריקה',inp('drug','שם התרופה',m.drug)+inp('dose','מינון לפי המרשם (כולל יחידה)',m.dose)+sel('day','יום קבוע',DAYS,DAYS[m.day])+inp('time','שעה',m.time,'time'),()=>{
+  if(!f('drug')||!f('dose'))return toast('חסר שם תרופה או מינון'),false;
+  settings().med={drug:f('drug'),dose:f('dose'),day:DAYS.indexOf(f('day')),time:f('time')||'07:00'};save('settings')});
+}
 const V={
 home(){
- const d=today(),last=all('weights').pop(),day=month(d).daily.find(x=>x.date===d)||{},meals=month(d).meals.filter(m=>m.date===d),p=settings().profile;
+ const d=today(),day=month(d).daily.find(x=>x.date===d)||{},meals=month(d).meals.filter(m=>m.date===d);
  const tile=(l,v,u)=>`<div class="card"><div class="mute">${l}</div><div class="val">${v==null?'<span class="mute">לא הוזן</span>':esc(v)+' '+u}</div></div>`;
- const days=Math.ceil((new Date(settings().vacation+'T12:00')-new Date())/864e5);
+ const vac=settings().vacation,days=vac?Math.ceil((new Date(vac+'T12:00')-new Date())/864e5):-1;
  return `${draft()?'<button class="p full" data-a="resume">המשך את האימון הפתוח</button>':''}
- <div class="card"><div class="mute">משקל אחרון${last?' · '+fmt(last.date)+' · ידני':''}</div>
- <div class="big">${last?esc(last.kg):'—'} <span class="val">ק״ג</span></div>${last?'':`<div class="mute">משקל פתיחה: ${show(p.startWeight,'ק״ג')}. עדיין לא נרשמה מדידה.</div>`}</div>
- ${goalCard()}
- <div class="card"><div class="row"><b>היום · יום ${DAYS[new Date().getDay()]}</b><span class="mute">${fmt(d)}</span></div>${eventsHtml(d)}</div>
+ ${statusCard()}${goalCard()}${injectionCard()}${weekCard()}
  <div class="grid">${tile('צעדים',day.steps,'')}${tile('שינה',day.sleep,'שעות')}${tile('מים',day.water,'ליטר')}${tile('ארוחות שתועדו',meals.length||null,'')}</div>
  <button class="full" data-a="daily">עדכון מדדים להיום</button>
- ${settings().vacation&&days>=0?`<div class="card mute">${fmt(settings().vacation)}/${settings().vacation.slice(0,4)} · חופשה. נקודת סיכום מצב, בלי דרישת משקל.</div>`:''}`;
+ ${days>=0?`<div class="card mute">${fmt(vac)}/${vac.slice(0,4)} · חופשה. נקודת סיכום מצב, בלי דרישת משקל.</div>`:''}`;
 },
 food(){
  let h=seg('foodTab',foodTab,[['log','יומן אוכל'],['menu','תפריטים'],['shop','קניות']]);
@@ -255,7 +308,7 @@ me(){
  <label>תאריך נקודת הסיכום (חופשה)<input id="vac" type="date" value="${s.vacation}" data-c="vacation"></label></div>
  <h2>נקודות ציון</h2><div class="card">${[...s.goals].sort((a,b)=>b.value-a.value).map(g=>`<div class="item"><span>${g.value} ק״ג <span class="mute">${g.status==='achieved'?'· הושג '+fmt(g.at):''}</span></span><button class="sm danger" data-a="delGoal" data-v="${g.id}">הסר</button></div>`).join('')}
  <label>יעד משקל חדש<input id="goalNew" inputmode="decimal"></label><button class="full" data-a="addGoal">הוסף יעד</button></div>
- <h2>מעקב תרופה</h2><div class="card">${meds.slice(0,10).map(m=>`<div class="item"><span>${fmt(m.date)} · ${esc(m.drug)} ${esc(m.dose)}<br><span class="mute">${esc([m.appetite&&'תיאבון: '+m.appetite,m.side].filter(Boolean).join(' · '))}</span></span><button class="sm" data-a="med" data-v="${m.id}">עריכה</button></div>`).join('')||'<div class="mute">אין תיעוד.</div>'}
+ <h2>מעקב תרופה</h2><div class="card"><button class="full" data-a="medSetup">הגדרת זריקה שבועית</button>${meds.slice(0,10).map(m=>`<div class="item"><span>${fmt(m.date)} · ${esc(m.drug)} ${esc(m.dose)}<br><span class="mute">${esc([m.appetite&&'תיאבון: '+m.appetite,m.side].filter(Boolean).join(' · '))}</span></span><button class="sm" data-a="med" data-v="${m.id}">עריכה</button></div>`).join('')||'<div class="mute">אין תיעוד.</div>'}
  <button class="p full" data-a="med">+ תיעוד הזרקה</button><div class="mute">תיעוד בלבד. שינוי מינון נעשה רק מול הרופא. תופעות לוואי שנמשכות, כדאי לפנות לגורם רפואי.</div></div>
  <h2>הנתונים שלי</h2><div class="card"><div class="mute">הנתונים נשמרים בטלפון הזה בלבד. מחיקת האפליקציה או נתוני Safari מוחקת אותם, לכן כדאי לשמור גיבוי בקובץ מדי פעם.</div>
  <button class="full" data-a="export" data-v="json">ייצוא גיבוי מלא</button><button class="full" data-a="export" data-v="csv">ייצוא משקלים ל-CSV</button>
@@ -419,6 +472,9 @@ document.addEventListener('click',ev=>{
  else if(a==='setEv'){setEvent(b.dataset.d,b.dataset.l,v);close()}
  else if(a==='moveEv'){const to=f('to');if(!to||to===b.dataset.d)return toast('בחר תאריך אחר');setEvent(b.dataset.d,b.dataset.l,'moved');setEvent(to,b.dataset.l,'planned');close()}
  else if(a==='schedule')return scheduleSheet();
+ else if(a==='medSetup')return medSetup();
+ else if(a==='inject')return inject(b.dataset.d);
+ else if(a==='openDay'){const d=b.dataset.d;return sheet('יום '+DAYS[new Date(d+'T12:00').getDay()]+' '+fmt(d),eventsHtml(d))}
  else if(a==='plan')return planSheet(v);
  else if(a==='start')start(v);
  else if(a==='pause'){if(w.paused){w.started=Date.now();w.paused=false}else{w.acc=elapsed(w);w.paused=true}saveDraft()}
