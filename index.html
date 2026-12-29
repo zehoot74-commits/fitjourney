@@ -154,7 +154,7 @@ const STAT={planned:'מתוכנן',completed:'בוצע',skipped:'לא בוצע',
 const EVLESS=['עבודה','לימודים','מנוחה / הליכה','מנוחה'];
 function eventsHtml(date){
  const list=schedule(date);
- return list.length?list.map(e=>`<div class="item"><span>${esc(e.label)}${e.status!=='planned'?` <span class="mute">· ${STAT[e.status]||''}</span>`:''}</span>${EVLESS.includes(e.label)?'':`<button class="sm ${e.status==='completed'?'on':''}" data-a="event" data-d="${date}" data-v="${esc(e.label)}">${e.status==='planned'?'עדכון':'שינוי'}</button>`}</div>`).join('')+(list.some(e=>e.label==='כדורגל')&&list.some(e=>e.label==='לימודים')?'<div class="mute">לימודים וכדורגל באותו יום. בחר מה מתאים, שום דבר לא מתבטל לבד.</div>':''):'<div class="mute">אין פעילות מתוכננת</div>';
+ return list.length?list.map(e=>`<div class="item"><span>${esc(e.label)}${e.status!=='planned'?` <span class="mute">· ${STAT[e.status]||''}</span>`:''}</span>${EVLESS.some(x=>e.label.startsWith(x))?'':`<button class="sm ${e.status==='completed'?'on':''}" data-a="event" data-d="${date}" data-v="${esc(e.label)}">${e.status==='planned'?'עדכון':'שינוי'}</button>`}</div>`).join('')+(list.some(e=>e.label==='כדורגל')&&list.some(e=>e.label.startsWith('לימודים'))?'<div class="mute">לימודים וכדורגל באותו יום. בחר מה מתאים, שום דבר לא מתבטל לבד.</div>':''):'<div class="mute">אין פעילות מתוכננת</div>';
 }
 function chart(){
  const from=range?addDays(today(),-range):'0';
@@ -207,7 +207,7 @@ function weekCard(){
   return `<button class="day ${now?'now':''}" data-a="openDay" data-d="${d}"><span><b>${DAYS[i]}</b> <span class="mute">${fmt(d)}${now?' · היום':''}</span></span><span>${items.join(' · ')||'<span class="mute">אין תכנון</span>'}</span></button>`}).join('');
  const empty=!settings().schedules.some(x=>x.days.some(Boolean));
  return `<div class="card"><b>היומן השבועי</b>${rows}<div class="mute">לחיצה על יום לעדכון ביצוע או העברה.</div>
- <button class="full" data-a="schedule">${empty?'מילוי המערכת השבועית':'עריכת המערכת השבועית'}</button></div>`;
+ <button class="full" data-a="schedule">${empty?'מילוי המערכת השבועית':'עריכת המערכת השבועית'}</button><label>טעינת קובץ מערכת<input type="file" id="schedFile" accept=".json,application/json" data-c="schedFile"></label></div>`;
 }
 /* most recent scheduled injection date, today included */
 const lastDue=med=>addDays(today(),-((new Date().getDay()-med.day+7)%7));
@@ -308,6 +308,15 @@ async function importMenu(file){
    s.shop=[...s.shop.filter(x=>!x.fromMenu),...shop.map(name=>({id:uid(),name,state:s.shop.find(x=>x.name===name)?.state||'need',fromMenu:true}))];
    save('settings');toast('התפריט נטען')});
  }catch(e){toast('זה לא קובץ תפריט תקין')}
+}
+async function importSchedule(file){
+ try{
+  const j=JSON.parse(await file.text());
+  if(j.app!=='fitjourney-schedule'||!/^\d{4}-\d{2}-\d{2}$/.test(j.from)||j.days?.length!==7)throw 0;
+  const v={from:j.from,days:j.days.map(d=>String(d).slice(0,200))};
+  confirmBox('טעינת מערכת שבועית',`המערכת מתאריך ${fmt(v.from)} ואילך תוחלף. ימים לפני כן לא משתנים.`,()=>{
+   const s=settings();s.schedules=[...s.schedules.filter(x=>x.from<v.from),v];save('settings');toast('המערכת נטענה')});
+ }catch(e){toast('זה לא קובץ מערכת תקין')}
 }
 const V={
 home(){
@@ -586,6 +595,7 @@ document.addEventListener('change',ev=>{
  if(c==='set'){const w=draft();w.ex[+e.dataset.i].sets[+e.dataset.j][v]=num(e.value);saveDraft()}
  else if(c==='foodDate'){if(e.value){foodDate=e.value;render()}}
  else if(c==='menuFile'&&e.files[0]){importMenu(e.files[0]);e.value=''}
+ else if(c==='schedFile'&&e.files[0]){importSchedule(e.files[0]);e.value=''}
  else if(c==='menu'){s.menus[v]=e.value;save('settings')}
  else if(c==='profile'){s.profile[v]=v==='name'?e.value.trim():num(e.value);save('settings')}
  else if(c==='vacation'){if(e.value){s.vacation=e.value;save('settings')}}
